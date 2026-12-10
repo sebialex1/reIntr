@@ -53,16 +53,26 @@ class PackageRepository(private val context: Context) {
             }
 
             val outDir = File(context.getExternalFilesDir(null), "bundles/$packageName").apply { mkdirs() }
-            val apkResponse = ShizukuGateway.shell("pm path $packageName")
-            if (!apkResponse.ok || apkResponse.stdout.isBlank()) {
+            val info = try {
+                context.packageManager.getApplicationInfo(packageName, 0)
+            } catch (t: Throwable) {
+                return@withContext Result.failure(IllegalStateException("Package not found: ${t.message}"))
+            }
+            val paths = listOf(info.sourceDir) + (info.splitSourceDirs?.toList().orEmpty())
+            val sourcePath = paths.firstOrNull().orEmpty()
+            if (sourcePath.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("Could not locate APK for $packageName"))
             }
 
-            val sourcePath = apkResponse.stdout.lineSequence().first().removePrefix("package:").trim()
-            val apkCopy = File(outDir, "base.apk")
-            val copy = ShizukuGateway.shell("cp \"$sourcePath\" \"${apkCopy.absolutePath}\"")
-            if (!copy.ok) {
-                return@withContext Result.failure(IllegalStateException("APK copy failed: ${copy.stderr}"))
+            paths.forEachIndexed { index, path ->
+                val name = if (index == 0) "base.apk" else "split-$index.apk"
+                val dest = File(outDir, name)
+                val copy = ShizukuGateway.shell("cp -f \"$path\" \"${dest.absolutePath}\"")
+                if (!copy.ok) {
+                    return@withContext Result.failure(
+                        IllegalStateException("APK copy failed for $name: ${copy.stderr.ifBlank { copy.stdout }}")
+                    )
+                }
             }
 
             val traceFile = File(outDir, "trace.jsonl")
@@ -90,16 +100,20 @@ class PackageRepository(private val context: Context) {
         val dir = java.io.File(bundle.bundlePath).parentFile ?: return@withContext Result.failure(
             IllegalStateException("Bundle directory missing")
         )
-        val source = java.io.File(dir, "base.apk")
-        val patched = java.io.File(dir, "patched.apk")
+        val apks = listOf(java.io.File(dir, "base.apk")) +
+            generateSequence(1) { it + 1 }.map { java.io.File(dir, "split-$it.apk") }.takeWhile { it.exists() }.toList()
         val ks = "/sdcard/reIntr/signing/reintr.jks"
         val pass = "/sdcard/reIntr/signing/reintr.pass"
-        val chain = listOf(
-            "cp \"${source.absolutePath}\" \"${patched.absolutePath}\"",
-            "chmod 644 \"${patched.absolutePath}\"",
-            "apksigner sign --ks \"$ks\" --ks-key-alias reintr --ks-pass file:\"$pass\" --key-pass file:\"$pass\" \"${patched.absolutePath}\"",
-            "pm install -r \"${patched.absolutePath}\"",
-        )
+        val chain = mutableListOf<String>()
+        val signed = mutableListOf<String>()
+        apks.forEach { source ->
+            val patched = java.io.File(dir, "patched-${source.name}")
+            signed += patched.absolutePath
+            chain += "cp -f \"${source.absolutePath}\" \"${patched.absolutePath}\""
+            chain += "chmod 644 \"${patched.absolutePath}\""
+            chain += "apksigner sign --ks \"$ks\" --ks-key-alias reintr --ks-pass file:\"$pass\" --key-pass file:\"$pass\" \"${patched.absolutePath}\""
+        }
+        chain += "pm install -r ${signed.joinToString(" ") { "\"$it\"" }}"
         return@withContext try {
             for (command in chain) {
                 val result = ShizukuGateway.shell(command)

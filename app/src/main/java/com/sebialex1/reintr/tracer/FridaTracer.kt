@@ -34,11 +34,15 @@ class FridaTracer(private val context: Context) {
         }
 
         emit(TraceKind.HOOK, "probe", "Target selected: ${target.packageName}", target.label)
-        val path = ShizukuGateway.shell("pm path ${target.packageName}")
-        if (path.ok && path.stdout.isNotBlank()) {
-            emit(TraceKind.FILE, "apk", "APK located", path.stdout.trim().removePrefix("package:"))
+        val apkPath = try {
+            context.packageManager.getApplicationInfo(target.packageName, 0).sourceDir
+        } catch (t: Throwable) {
+            null
+        }
+        if (!apkPath.isNullOrBlank()) {
+            emit(TraceKind.FILE, "apk", "APK located", apkPath)
         } else {
-            emit(TraceKind.ERROR, "apk", "APK not visible", path.stderr.ifBlank { "pm path returned nothing" })
+            emit(TraceKind.ERROR, "apk", "APK not visible", "PackageManager returned no sourceDir for ${target.packageName}")
         }
         emit(TraceKind.HOOK, "frida", "Engine ready (scaffold)", "Frida attach is implemented in the next phase")
         return Result.success(Unit)
