@@ -64,7 +64,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ steps.signing.outputs.enabled }}" = "true" ]; then
-            APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n1)
+            APK=$(find app/build/outputs/apk/release -name 'app-release.apk' | head -n1)
+            [ -n "$APK" ] || { echo "signed APK missing" >&2; exit 1; }
             OUT=reIntr-release.apk
           else
             APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)
@@ -79,8 +80,10 @@ jobs:
           REINTR_STORE_PASSWORD: ${{ secrets.REINTR_STORE_PASSWORD }}
           REINTR_KEY_ALIAS: ${{ secrets.REINTR_KEY_ALIAS }}
         run: |
-          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n1)
-          $ANDROID_SDK_ROOT/build-tools/*/apksigner verify --print-certs "$APK" | grep -i "$REINTR_KEY_ALIAS" || true
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/release -name 'app-release.apk' | head -n1)
+          SIGNER=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/apksigner | sort -V | tail -n1)
+          "$SIGNER" verify --print-certs "$APK"
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
