@@ -14,7 +14,7 @@ Use this only on devices and apps you own or are explicitly authorised to inspec
 ./gradlew assembleDebug
 ```
 
-Requirements: JDK 17, Android SDK 35, Gradle wrapper (included).
+Requirements: JDK 21, Android SDK 36 (Android 16), Gradle 8.13 wrapper (included). CI builds the APK for you on tag push, so you do not need a local Android SDK.
 
 For a locally signed release, put a keystore **outside** the repo and export:
 
@@ -51,7 +51,7 @@ The Settings tab checks `https://api.github.com/repos/sebialex1/reIntr/releases/
 
 ## Signed releases
 
-`.github/workflows/release.yml` builds and signs the APK on tag push (`v*`) or manual dispatch. Add these repository secrets so CI uses the **same key** as your local release:
+`.github/workflows/release.yml` builds on tag push (`v*`) or manual dispatch with JDK 21 / SDK 36. If the signing secrets are present it produces a signed release APK; otherwise it publishes an explicitly named unsigned debug APK so you still get a build. Add these repository secrets so CI uses the **same key** as your local release:
 
 - `REINTR_KEYSTORE_BASE64` — base64 of the `.jks`
 - `REINTR_STORE_PASSWORD`

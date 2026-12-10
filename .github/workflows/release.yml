@@ -19,23 +19,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      - name: Set up Android SDK
+      - name: Set up Android SDK 36
         uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platforms;android-36
+            build-tools;36.0.0
 
-      - name: Decode signing keystore
+      - name: Detect signing secrets
+        id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.REINTR_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.REINTR_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.REINTR_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.REINTR_KEY_PASSWORD }}
         run: |
-          mkdir -p signing
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > signing/reintr.jks
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            mkdir -p signing
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > signing/reintr.jks
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build signed release APK
+        if: steps.signing.outputs.enabled == 'true'
         env:
           REINTR_KEYSTORE_PATH: ${{ github.workspace }}/signing/reintr.jks
           REINTR_STORE_PASSWORD: ${{ secrets.REINTR_STORE_PASSWORD }}
@@ -43,7 +57,25 @@ jobs:
           REINTR_KEY_PASSWORD: ${{ secrets.REINTR_KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleRelease
 
+      - name: Build unsigned debug APK
+        if: steps.signing.outputs.enabled != 'true'
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Stage APK
+        id: apk
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.signing.outputs.enabled }}" = "true" ]; then
+            APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n1)
+            cp "$APK" reIntr-release.apk
+          else
+            APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)
+            cp "$APK" reIntr-debug-unsigned.apk
+          fi
+          echo "path=$PWD/$(basename "$APK")" >> "$GITHUB_OUTPUT"
+
       - name: Verify APK signature
+        if: steps.signing.outputs.enabled == 'true'
         env:
           REINTR_STORE_PASSWORD: ${{ secrets.REINTR_STORE_PASSWORD }}
           REINTR_KEY_ALIAS: ${{ secrets.REINTR_KEY_ALIAS }}
@@ -57,4 +89,4 @@ jobs:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           name: reIntr ${{ github.event.inputs.tag || github.ref_name }}
           generate_release_notes: true
-          files: app/build/outputs/apk/release/*.apk
+          files: ${{ steps.apk.outputs.path }}
