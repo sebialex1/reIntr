@@ -74,7 +74,7 @@ fun SettingsScreen(snackbar: SnackbarHostState) {
             settings.keyAlias = alias
             settings.storePassword = storePass
             settings.keyPassword = keyPass
-            snackbar.showSnackbar("Saved locally")
+            scope.launch { snackbar.showSnackbar("Saved locally") }
         }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
 
         Text("Diagnostics", style = MaterialTheme.typography.titleMedium)

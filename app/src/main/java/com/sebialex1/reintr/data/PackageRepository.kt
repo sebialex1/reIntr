@@ -16,7 +16,14 @@ class PackageRepository(private val context: Context) {
         val pm = context.packageManager
         pm.getInstalledApplications(PackageManager.GET_META_DATA)
             .filter { includeSystem || (it.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 }
-            .map { AppInfo(it.packageName, pm.getApplicationLabel(it).toString(), it.versionName) }
+            .map { app ->
+                val version = try {
+                    pm.getPackageInfo(app.packageName, 0).versionName
+                } catch (_: Exception) {
+                    null
+                }
+                AppInfo(app.packageName, pm.getApplicationLabel(app).toString(), version)
+            }
             .sortedBy { it.label.lowercase() }
     }
 
