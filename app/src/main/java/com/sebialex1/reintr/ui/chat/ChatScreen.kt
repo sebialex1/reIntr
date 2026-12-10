@@ -25,15 +25,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.sebialex1.reintr.ReIntrApp
 import com.sebialex1.reintr.data.ChatRepository
+import com.sebialex1.reintr.data.PackageRepository
+import com.sebialex1.reintr.model.BundleResult
 import com.sebialex1.reintr.model.ChatMessage
 import kotlinx.coroutines.launch
 
 @Composable
-fun ChatScreen(snackbar: SnackbarHostState) {
-    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as ReIntrApp
+fun ChatScreen(bundle: BundleResult?, snackbar: SnackbarHostState) {
+    val context = LocalContext.current
+    val app = context.applicationContext as ReIntrApp
     val repo = remember { ChatRepository(app.settings) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val listState = rememberLazyListState()
@@ -45,6 +49,17 @@ fun ChatScreen(snackbar: SnackbarHostState) {
 
     LaunchedEffect(Unit) {
         repo.detectModel()?.let { activeModel = it }
+    }
+
+    LaunchedEffect(bundle?.bundlePath) {
+        bundle?.let {
+            messages.add(
+                ChatMessage(
+                    "user",
+                    "Bundle: ${it.bundlePath}. ${it.eventCount} trace events. Explain the app and propose exact modifications.",
+                )
+            )
+        }
     }
 
     LaunchedEffect(messages.size) {
@@ -118,5 +133,21 @@ fun ChatScreen(snackbar: SnackbarHostState) {
             modifier = Modifier.fillMaxWidth(),
             enabled = !busy && app.settings.hasApiKey(),
         ) { Text(if (busy) "Thinking…" else "Send") }
+
+        if (bundle != null) {
+            Button(
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        PackageRepository(context).reinstallSigned(bundle)
+                            .onSuccess { snackbar.showSnackbar("Reinstalled with same key") }
+                            .onFailure { snackbar.showSnackbar(it.message ?: "Reinstall failed") }
+                        busy = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !busy,
+            ) { Text("Reinstall signed bundle") }
+        }
     }
 }

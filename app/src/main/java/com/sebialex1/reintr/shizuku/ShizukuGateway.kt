@@ -1,13 +1,9 @@
 package com.sebialex1.reintr.shizuku
 
 import android.content.pm.PackageManager
-import android.os.Bundle
-import android.os.Parcel
-import android.os.ParcelFileDescriptor
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import moe.shizuku.server.IRemoteProcess
 import rikka.shizuku.Shizuku
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -23,7 +19,6 @@ data class ShizukuStatus(
 object ShizukuGateway {
     private const val TAG = "reIntr-Shizuku"
     const val PERMISSION_REQUEST_CODE = 9137
-    private const val TRANSACTION_NEW_PROCESS = 7
 
     fun status(): ShizukuStatus = try {
         if (!Shizuku.pingBinder()) {
@@ -51,48 +46,27 @@ object ShizukuGateway {
         }
     }
 
-    /**
-     * `Shizuku.newProcess` is private in current API, so call IShizukuService
-     * transaction 7 directly with the same parcel layout. This stays compatible
-     * with AIDL-generated IRemoteProcess from app/src/main/aidl.
-     */
+    /** Uses Shizuku's own newProcess implementation via reflection (private in API 13). */
     suspend fun shell(command: String): ShellResult = withContext(Dispatchers.IO) {
         if (!status().permissionGranted) {
             return@withContext ShellResult(false, "", "Shizuku permission not granted")
         }
         try {
-            val data = Parcel.obtain()
-            val reply = Parcel.obtain()
-            val binder = IRemoteProcess.Stub.asInterface(newProcessBinder(data, reply, command))
-            val output = readStream(binder.outputStream)
-            val error = readStream(binder.errorStream)
-            val code = binder.waitFor()
+            val method = Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java,
+            )
+            method.isAccessible = true
+            val process = method.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
+            val output = BufferedReader(InputStreamReader(process.inputStream)).use { it.readText() }
+            val error = BufferedReader(InputStreamReader(process.errorStream)).use { it.readText() }
+            val code = process.waitFor()
             ShellResult(code == 0, output, error)
         } catch (t: Throwable) {
             Log.w(TAG, "shell: ${t.message}")
             ShellResult(false, "", t.message ?: "unknown error")
-        }
-    }
-
-    private fun newProcessBinder(data: Parcel, reply: Parcel, command: String): android.os.IBinder {
-        try {
-            data.writeInterfaceToken("moe.shizuku.server.IShizukuService")
-            data.writeStringArray(arrayOf("sh", "-c", command))
-            data.writeStringArray(null)
-            data.writeString(null)
-            Shizuku.transactRemote(data, reply, 0)
-            reply.readException()
-            return reply.readStrongBinder()
-        } finally {
-            reply.recycle()
-            data.recycle()
-        }
-    }
-
-    private fun readStream(pfd: ParcelFileDescriptor?): String {
-        if (pfd == null) return ""
-        return InputStreamReader(ParcelFileDescriptor.AutoCloseInputStream(pfd)).use { reader ->
-            BufferedReader(reader).readText()
         }
     }
 

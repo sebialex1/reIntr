@@ -17,6 +17,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,6 +27,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.sebialex1.reintr.model.BundleResult
 import com.sebialex1.reintr.tracer.FridaTracer
 import com.sebialex1.reintr.ui.apps.AppsScreen
 import com.sebialex1.reintr.ui.chat.ChatScreen
@@ -39,6 +41,7 @@ fun MainScreen() {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val tracer = remember { FridaTracer(context.applicationContext) }
+    var bundle by remember { mutableStateOf<BundleResult?>(null) }
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination
 
@@ -72,9 +75,9 @@ fun MainScreen() {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             NavHost(nav, startDestination = "apps") {
-                composable("apps") { AppsScreen(tracer, snackbar) }
+                composable("apps") { AppsScreen(tracer, snackbar) { bundle = it } }
                 composable("trace") { TraceScreen(tracer) }
-                composable("chat") { ChatScreen(snackbar) }
+                composable("chat") { ChatScreen(bundle, snackbar) }
             }
         }
     }

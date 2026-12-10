@@ -59,13 +59,12 @@ private data class UpdateState(
 )
 
 @Composable
-fun AppsScreen(tracer: FridaTracer, snackbar: SnackbarHostState) {
+fun AppsScreen(tracer: FridaTracer, snackbar: SnackbarHostState, onBundle: (BundleResult) -> Unit) {
     val context = LocalContext.current
     val repo = remember { PackageRepository(context) }
     val updater = remember { UpdateRepository(BuildConfig.VERSION_NAME) }
     val apps = remember { mutableStateListOf<PackageRepository.AppInfo>() }
     var filter by remember { mutableStateOf("") }
-    var bundle by remember { mutableStateOf<BundleResult?>(null) }
     var busyPackage by remember { mutableStateOf<String?>(null) }
     var update by remember { mutableStateOf(UpdateState("Checking…", busy = true)) }
     val scope = rememberCoroutineScope()
@@ -141,12 +140,6 @@ fun AppsScreen(tracer: FridaTracer, snackbar: SnackbarHostState) {
 
         OutlinedTextField(filter, { filter = it }, label = { Text("Filter installed apps") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
-        bundle?.let { b ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
-                Text("Bundle ready · ${b.eventCount} events", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
-            }
-        }
-
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(shown, key = { it.packageName }) { info ->
                 Card(
@@ -166,7 +159,7 @@ fun AppsScreen(tracer: FridaTracer, snackbar: SnackbarHostState) {
                                 val probed = tracer.probe(FridaTracer.Target(info.packageName, info.label))
                                 if (probed.isSuccess) {
                                     repo.bundleForAnalysis(info.packageName, tracer.events.value)
-                                        .onSuccess { bundle = it }
+                                        .onSuccess(onBundle)
                                         .onFailure { snackbar.showSnackbar(it.message ?: "Bundle failed") }
                                 } else {
                                     snackbar.showSnackbar(probed.exceptionOrNull()?.message ?: "Probe failed")

@@ -86,5 +86,34 @@ class PackageRepository(private val context: Context) {
             Result.success(BundleResult(sourcePath, traceFile.absolutePath, bundle.absolutePath, events.size))
         }
 
+    suspend fun reinstallSigned(bundle: BundleResult): Result<Unit> = withContext(Dispatchers.IO) {
+        val dir = java.io.File(bundle.bundlePath).parentFile ?: return@withContext Result.failure(
+            IllegalStateException("Bundle directory missing")
+        )
+        val source = java.io.File(dir, "base.apk")
+        val patched = java.io.File(dir, "patched.apk")
+        val ks = "/sdcard/reIntr/signing/reintr.jks"
+        val pass = "/sdcard/reIntr/signing/reintr.pass"
+        val chain = listOf(
+            "cp \"${source.absolutePath}\" \"${patched.absolutePath}\"",
+            "chmod 644 \"${patched.absolutePath}\"",
+            "apksigner sign --ks \"$ks\" --ks-key-alias reintr --ks-pass file:\"$pass\" --key-pass file:\"$pass\" \"${patched.absolutePath}\"",
+            "pm install -r \"${patched.absolutePath}\"",
+        )
+        return@withContext try {
+            for (command in chain) {
+                val result = ShizukuGateway.shell(command)
+                if (!result.ok && !result.stdout.contains("Success", true)) {
+                    return@withContext Result.failure(
+                        IllegalStateException((result.stderr.ifBlank { result.stdout }).take(300))
+                    )
+                }
+            }
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
     private fun escape(value: String) = value.replace("\\", "\\\\").replace("\"", "\\\"")
 }
