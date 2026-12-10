@@ -65,12 +65,13 @@ jobs:
           set -euo pipefail
           if [ "${{ steps.signing.outputs.enabled }}" = "true" ]; then
             APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n1)
-            cp "$APK" reIntr-release.apk
+            OUT=reIntr-release.apk
           else
             APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -n1)
-            cp "$APK" reIntr-debug-unsigned.apk
+            OUT=reIntr-debug-unsigned.apk
           fi
-          echo "path=$PWD/$(basename "$APK")" >> "$GITHUB_OUTPUT"
+          cp "$APK" "$OUT"
+          echo "path=$PWD/$OUT" >> "$GITHUB_OUTPUT"
 
       - name: Verify APK signature
         if: steps.signing.outputs.enabled == 'true'
