@@ -47,7 +47,7 @@ The Trace tab shows a compact event stream (`HOOK`, `CALL`, `LOG`, `NETWORK`, `F
 
 ## Updates
 
-The Settings tab checks `https://api.github.com/repos/sebialex1/reIntr/releases/latest` and links to the newest tag/asset.
+The Apps tab checks `https://api.github.com/repos/sebialex1/reIntr/releases/latest`; when a newer tag is found the chip becomes **Install update**, downloads the APK through Shizuku and runs `pm install -r`.
 
 ## Signed releases
 

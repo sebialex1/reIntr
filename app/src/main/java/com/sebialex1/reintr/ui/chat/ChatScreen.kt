@@ -40,6 +40,7 @@ fun ChatScreen(snackbar: SnackbarHostState) {
     var draft by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var activeModel by remember { mutableStateOf(app.settings.model) }
+    var keyDraft by remember { mutableStateOf(app.settings.apiKey) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -57,10 +58,18 @@ fun ChatScreen(snackbar: SnackbarHostState) {
         }
 
         if (!app.settings.hasApiKey()) {
-            Text(
-                "Set your provider key in Settings before chatting. It is stored encrypted on this device only.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            OutlinedTextField(
+                value = keyDraft,
+                onValueChange = { keyDraft = it },
+                label = { Text("Provider key") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                trailingIcon = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        app.settings.apiKey = keyDraft
+                        scope.launch { repo.detectModel()?.let { activeModel = it } }
+                    }) { Text("Use") }
+                },
             )
         }
 

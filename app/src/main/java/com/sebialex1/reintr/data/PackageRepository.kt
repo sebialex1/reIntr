@@ -2,6 +2,9 @@ package com.sebialex1.reintr.data
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
 import com.sebialex1.reintr.model.BundleResult
 import com.sebialex1.reintr.model.TraceEvent
 import com.sebialex1.reintr.shizuku.ShizukuGateway
@@ -10,21 +13,37 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class PackageRepository(private val context: Context) {
-    data class AppInfo(val packageName: String, val label: String, val versionName: String?)
+    data class AppInfo(
+        val packageName: String,
+        val label: String,
+        val versionName: String?,
+        val icon: Bitmap,
+    )
 
     suspend fun installedApps(includeSystem: Boolean = false): List<AppInfo> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
         pm.getInstalledApplications(PackageManager.GET_META_DATA)
             .filter { includeSystem || (it.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 }
-            .map { app ->
+            .map { info ->
                 val version = try {
-                    pm.getPackageInfo(app.packageName, 0).versionName
+                    pm.getPackageInfo(info.packageName, 0).versionName
                 } catch (_: Exception) {
                     null
                 }
-                AppInfo(app.packageName, pm.getApplicationLabel(app).toString(), version)
+                AppInfo(info.packageName, pm.getApplicationLabel(info).toString(), version, iconOf(pm, info.packageName))
             }
             .sortedBy { it.label.lowercase() }
+    }
+
+    private fun iconOf(pm: PackageManager, packageName: String): Bitmap {
+        val drawable = pm.getApplicationIcon(packageName)
+        if (drawable is BitmapDrawable && drawable.bitmap != null) return drawable.bitmap
+        val size = drawable.intrinsicWidth.coerceAtLeast(48).coerceAtMost(192)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        return bitmap
     }
 
     suspend fun bundleForAnalysis(packageName: String, events: List<TraceEvent>): Result<BundleResult> =
@@ -60,9 +79,7 @@ class PackageRepository(private val context: Context) {
                 - Trace: `trace.jsonl` (${events.size} events)
                 - Created: ${System.currentTimeMillis()}
 
-                This bundle is plain input for your own decompiler/agent workflow.
-                reIntr does not modify or repackage third-party apps automatically.
-                Only analyse apps you own or are authorised to inspect.
+                Plain input for your decompiler/agent. Analyse only apps you are authorised to inspect.
                 """.trimIndent()
             )
 

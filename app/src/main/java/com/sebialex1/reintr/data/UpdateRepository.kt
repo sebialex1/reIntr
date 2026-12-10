@@ -1,6 +1,8 @@
 package com.sebialex1.reintr.data
 
+import android.content.Context
 import com.sebialex1.reintr.model.GitHubRelease
+import com.sebialex1.reintr.shizuku.ShizukuGateway
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -24,6 +26,27 @@ class UpdateRepository(private val buildVersion: String) {
                 }
                 Result.success(json.decodeFromString<GitHubRelease>(response.body!!.string()))
             }
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    suspend fun downloadAndInstall(context: Context, release: GitHubRelease): Result<Unit> = withContext(Dispatchers.IO) {
+        val asset = release.assets.firstOrNull { it.name.endsWith(".apk") }
+            ?: return@withContext Result.failure(IllegalStateException("No APK asset in release"))
+        return@withContext try {
+            val file = java.io.File(context.getExternalFilesDir(null), "update.apk")
+            client.newCall(Request.Builder().url(asset.browser_download_url).build()).execute().use { response ->
+                if (!response.isSuccessful) throw IllegalStateException("Download failed: ${response.code}")
+                response.body!!.byteStream().use { input ->
+                    file.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            val install = ShizukuGateway.shell("chmod 644 \"${file.absolutePath}\" && pm install -r \"${file.absolutePath}\"")
+            if (!install.ok && !install.stdout.contains("Success", true)) {
+                throw IllegalStateException(install.stderr.ifBlank { install.stdout }.take(300))
+            }
+            Result.success(Unit)
         } catch (t: Throwable) {
             Result.failure(t)
         }

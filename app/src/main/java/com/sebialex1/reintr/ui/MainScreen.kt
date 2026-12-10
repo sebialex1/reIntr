@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +29,6 @@ import androidx.navigation.compose.rememberNavController
 import com.sebialex1.reintr.tracer.FridaTracer
 import com.sebialex1.reintr.ui.apps.AppsScreen
 import com.sebialex1.reintr.ui.chat.ChatScreen
-import com.sebialex1.reintr.ui.settings.SettingsScreen
 import com.sebialex1.reintr.ui.trace.TraceScreen
 
 private data class Destination(val route: String, val label: String, val icon: @Composable () -> Unit)
@@ -48,7 +46,6 @@ fun MainScreen() {
         Destination("apps", "Apps") { Icon(Icons.Default.Apps, null) },
         Destination("trace", "Trace") { Icon(Icons.Default.Terminal, null) },
         Destination("chat", "Chat") { Icon(Icons.Default.Chat, null) },
-        Destination("settings", "Settings") { Icon(Icons.Default.Settings, null) },
     )
 
     Scaffold(
@@ -76,9 +73,8 @@ fun MainScreen() {
         Column(Modifier.fillMaxSize().padding(padding)) {
             NavHost(nav, startDestination = "apps") {
                 composable("apps") { AppsScreen(tracer, snackbar) }
-                composable("trace") { TraceScreen(tracer, snackbar) }
+                composable("trace") { TraceScreen(tracer) }
                 composable("chat") { ChatScreen(snackbar) }
-                composable("settings") { SettingsScreen(snackbar) }
             }
         }
     }
