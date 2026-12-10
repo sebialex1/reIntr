@@ -1,14 +1,20 @@
 package com.sebialex1.reintr.shizuku
 
+import android.content.ComponentName
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
-import android.os.Parcel
 import android.util.Log
+import com.sebialex1.reintr.BuildConfig
+import com.sebialex1.reintr.IShellService
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 import rikka.shizuku.Shizuku
-import java.io.BufferedReader
-import java.io.InputStreamReader
 
 data class ShizukuStatus(
     val available: Boolean,
@@ -21,7 +27,27 @@ data class ShizukuStatus(
 object ShizukuGateway {
     private const val TAG = "reIntr-Shizuku"
     const val PERMISSION_REQUEST_CODE = 9137
-    private const val NEW_PROCESS_TRANSACTION = 7
+
+    private val mutex = Mutex()
+
+    @Volatile
+    private var shellService: IShellService? = null
+
+    @Volatile
+    private var pending: CompletableDeferred<IShellService?>? = null
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val service = binder?.let { IShellService.Stub.asInterface(it) }
+            shellService = service
+            pending?.complete(service)
+            pending = null
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            shellService = null
+        }
+    }
 
     fun status(): ShizukuStatus = try {
         val binder = Shizuku.getBinder()
@@ -51,45 +77,44 @@ object ShizukuGateway {
         }
     }
 
-    suspend fun shell(command: String): ShellResult = withContext(Dispatchers.IO) {
-        if (!status().permissionGranted) {
-            return@withContext ShellResult(false, "", "Shizuku permission not granted")
-        }
-        val binder = Shizuku.getBinder()
-        if (binder == null || !binder.isBinderAlive) {
-            return@withContext ShellResult(false, "", "Shizuku binder unavailable")
-        }
-        try {
-            val process = newProcess(binder, command)
-                ?: return@withContext ShellResult(false, "", "Shizuku returned no process")
-            val output = BufferedReader(InputStreamReader(process.inputStream)).use { it.readText() }
-            val error = BufferedReader(InputStreamReader(process.errorStream)).use { it.readText() }
-            val code = process.waitFor()
-            ShellResult(code == 0, output, error)
-        } catch (t: Throwable) {
-            Log.w(TAG, "shell: ${t.message}")
-            ShellResult(false, "", t.message ?: "unknown error")
+    private suspend fun ensureService(): IShellService? {
+        shellService?.let { return it }
+        return mutex.withLock {
+            shellService?.let { return@withLock it }
+            if (!status().permissionGranted) return@withLock null
+
+            val deferred = CompletableDeferred<IShellService?>()
+            pending = deferred
+            val args = Shizuku.UserServiceArgs(
+                ComponentName(BuildConfig.APPLICATION_ID, ShellUserService::class.java.name)
+            )
+                .daemon(false)
+                .processNameSuffix("shell")
+                .version(BuildConfig.VERSION_CODE)
+                .tag("reintr-shell")
+
+            try {
+                Shizuku.bindUserService(args, connection)
+                withTimeoutOrNull(15_000) { deferred.await() }
+            } catch (t: Throwable) {
+                Log.w(TAG, "bind: ${t.message}")
+                pending = null
+                null
+            }
         }
     }
 
-    private fun newProcess(binder: IBinder, command: String): Process? {
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
+    suspend fun shell(command: String): ShellResult = withContext(Dispatchers.IO) {
+        val service = ensureService()
+            ?: return@withContext ShellResult(false, "", "Shizuku shell service unavailable")
+
         try {
-            data.writeInterfaceToken("moe.shizuku.server.IShizukuService")
-            data.writeStringArray(arrayOf("sh", "-c", command))
-            data.writeStringArray(null)
-            data.writeString(null)
-            binder.transact(NEW_PROCESS_TRANSACTION, data, reply, 0)
-            reply.readException()
-            val remote = reply.readStrongBinder() ?: return null
-            val clazz = Class.forName("rikka.shizuku.ShizukuRemoteProcess")
-            val ctor = clazz.getDeclaredConstructor(IBinder::class.java)
-            ctor.isAccessible = true
-            return ctor.newInstance(remote) as? Process
-        } finally {
-            reply.recycle()
-            data.recycle()
+            val json = JSONObject(service.exec(command))
+            ShellResult(json.optInt("code") == 0, json.optString("out"), json.optString("err"))
+        } catch (t: Throwable) {
+            Log.w(TAG, "exec: ${t.message}")
+            shellService = null
+            ShellResult(false, "", t.message ?: "exec failed")
         }
     }
 

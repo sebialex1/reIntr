@@ -48,10 +48,6 @@ class PackageRepository(private val context: Context) {
 
     suspend fun bundleForAnalysis(packageName: String, events: List<TraceEvent>): Result<BundleResult> =
         withContext(Dispatchers.IO) {
-            if (!ShizukuGateway.status().permissionGranted) {
-                return@withContext Result.failure(IllegalStateException("Shizuku permission required"))
-            }
-
             val outDir = File(context.getExternalFilesDir(null), "bundles/$packageName").apply { mkdirs() }
             val info = try {
                 context.packageManager.getApplicationInfo(packageName, 0)
@@ -67,11 +63,20 @@ class PackageRepository(private val context: Context) {
             paths.forEachIndexed { index, path ->
                 val name = if (index == 0) "base.apk" else "split-$index.apk"
                 val dest = File(outDir, name)
-                val copy = ShizukuGateway.shell("cp -f \"$path\" \"${dest.absolutePath}\"")
-                if (!copy.ok) {
-                    return@withContext Result.failure(
-                        IllegalStateException("APK copy failed for $name: ${copy.stderr.ifBlank { copy.stdout }}")
-                    )
+                val direct = runCatching {
+                    File(path).inputStream().use { input ->
+                        dest.outputStream().use { output -> input.copyTo(output) }
+                    }
+                }
+                if (direct.isFailure) {
+                    val copy = ShizukuGateway.shell("cp -f \"$path\" \"${dest.absolutePath}\"")
+                    if (!copy.ok) {
+                        return@withContext Result.failure(
+                            IllegalStateException(
+                                "APK copy failed for $name: ${direct.exceptionOrNull()?.message ?: copy.stderr.ifBlank { copy.stdout }}"
+                            )
+                        )
+                    }
                 }
             }
 
@@ -100,27 +105,42 @@ class PackageRepository(private val context: Context) {
         val dir = java.io.File(bundle.bundlePath).parentFile ?: return@withContext Result.failure(
             IllegalStateException("Bundle directory missing")
         )
+        val key = ApkSigning.loadKey(context)
+            ?: return@withContext Result.failure(
+                IllegalStateException(
+                    "Add reintr.jks and credentials.txt to ${ApkSigning.signingDir(context).absolutePath}"
+                )
+            )
+
         val apks = listOf(java.io.File(dir, "base.apk")) +
             generateSequence(1) { it + 1 }.map { java.io.File(dir, "split-$it.apk") }.takeWhile { it.exists() }.toList()
-        val ks = "/sdcard/reIntr/signing/reintr.jks"
-        val pass = "/sdcard/reIntr/signing/reintr.pass"
-        val chain = mutableListOf<String>()
-        val signed = mutableListOf<String>()
-        apks.forEach { source ->
-            val patched = java.io.File(dir, "patched-${source.name}")
-            signed += patched.absolutePath
-            chain += "cp -f \"${source.absolutePath}\" \"${patched.absolutePath}\""
-            chain += "chmod 644 \"${patched.absolutePath}\""
-            chain += "apksigner sign --ks \"$ks\" --ks-key-alias reintr --ks-pass file:\"$pass\" --key-pass file:\"$pass\" \"${patched.absolutePath}\""
-        }
-        chain += "pm install -r ${signed.joinToString(" ") { "\"$it\"" }}"
+
         return@withContext try {
-            for (command in chain) {
-                val result = ShizukuGateway.shell(command)
+            val signed = apks.map { source ->
+                val patched = java.io.File(dir, "patched-${source.name}")
+                ApkSigning.sign(source, patched, key)
+                patched
+            }
+
+            if (signed.size == 1) {
+                val result = ShizukuGateway.shell("pm install -r \"${signed.first().absolutePath}\"")
                 if (!result.ok && !result.stdout.contains("Success", true)) {
-                    return@withContext Result.failure(
-                        IllegalStateException((result.stderr.ifBlank { result.stdout }).take(300))
-                    )
+                    throw IllegalStateException((result.stderr.ifBlank { result.stdout }).take(300))
+                }
+            } else {
+                val total = signed.sumOf { it.length() }
+                val create = ShizukuGateway.shell("pm install-create -r -S $total")
+                val session = Regex("\\[(\\d+)]").find(create.stdout)?.groupValues?.get(1)
+                    ?: throw IllegalStateException("Install session failed: ${create.stderr.ifBlank { create.stdout }}")
+                signed.forEachIndexed { index, apk ->
+                    val write = ShizukuGateway.shell("pm install-write $session $index \"${apk.absolutePath}\"")
+                    if (!write.ok && !write.stdout.contains("Success", true)) {
+                        throw IllegalStateException((write.stderr.ifBlank { write.stdout }).take(300))
+                    }
+                }
+                val commit = ShizukuGateway.shell("pm install-commit $session")
+                if (!commit.ok && !commit.stdout.contains("Success", true)) {
+                    throw IllegalStateException((commit.stderr.ifBlank { commit.stdout }).take(300))
                 }
             }
             Result.success(Unit)

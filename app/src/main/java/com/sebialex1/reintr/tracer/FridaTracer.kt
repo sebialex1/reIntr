@@ -27,12 +27,6 @@ class FridaTracer(private val context: Context) {
     data class Target(val packageName: String, val label: String)
 
     suspend fun probe(target: Target): Result<Unit> {
-        val status = ShizukuGateway.status()
-        if (!status.permissionGranted) {
-            emit(TraceKind.ERROR, "shizuku", "Shizuku permission required", "Grant in Settings → Shizuku")
-            return Result.failure(IllegalStateException("Shizuku permission required"))
-        }
-
         emit(TraceKind.HOOK, "probe", "Target selected: ${target.packageName}", target.label)
         val apkPath = try {
             context.packageManager.getApplicationInfo(target.packageName, 0).sourceDir
@@ -44,6 +38,13 @@ class FridaTracer(private val context: Context) {
         } else {
             emit(TraceKind.ERROR, "apk", "APK not visible", "PackageManager returned no sourceDir for ${target.packageName}")
         }
+        val shizuku = ShizukuGateway.status()
+        emit(
+            TraceKind.HOOK,
+            "shizuku",
+            if (shizuku.available) "Shizuku detected" else "Shizuku not detected",
+            if (shizuku.permissionGranted) "Permission granted · uid ${shizuku.uid}" else "Optional: grant for shell actions",
+        )
         emit(TraceKind.HOOK, "frida", "Engine ready (scaffold)", "Frida attach is implemented in the next phase")
         return Result.success(Unit)
     }
