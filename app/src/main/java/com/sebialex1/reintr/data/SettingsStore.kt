@@ -43,6 +43,6 @@ class SettingsStore(private val prefs: SharedPreferences) {
         const val KEY_STORE_PASS = "store_password"
         const val KEY_KEY_PASS = "key_password"
         const val DEFAULT_BASE_URL = "https://bansos.cc.cd/v1"
-        const val DEFAULT_MODEL = "tinsel"
+        const val DEFAULT_MODEL = "subq/subq-savant-1.4"
     }
 }

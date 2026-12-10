@@ -27,16 +27,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.sebialex1.reintr.ReIntrApp
 import com.sebialex1.reintr.model.TraceKind
 import com.sebialex1.reintr.shizuku.ShizukuGateway
 import com.sebialex1.reintr.tracer.FridaTracer
 import kotlinx.coroutines.launch
 
 @Composable
-fun TraceScreen(snackbar: SnackbarHostState) {
-    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as ReIntrApp
-    val tracer = remember { FridaTracer(app) }
+fun TraceScreen(tracer: FridaTracer, snackbar: SnackbarHostState) {
     val events by tracer.events.collectAsState()
     val status = remember { ShizukuGateway.status() }
     var target by remember { mutableStateOf("com.example.app") }

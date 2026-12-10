@@ -7,6 +7,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -15,6 +19,30 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class ChatRepository(private val settings: SettingsStore) {
     private val client = OkHttpClient()
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** Scans /v1/models and picks tinsel if present, else the 4M savant, else largest context. */
+    suspend fun detectModel(): String? = withContext(Dispatchers.IO) {
+        val builder = Request.Builder().url("${settings.providerBaseUrl.trimEnd('/')}/models")
+        if (settings.apiKey.isNotBlank()) builder.header("Authorization", "Bearer ${settings.apiKey}")
+        try {
+            client.newCall(builder.build()).execute().use { response ->
+                if (!response.isSuccessful) return@withContext null
+                val root = json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
+                val models = (root["data"] ?: return@withContext null).jsonArray.mapNotNull { it as? JsonObject }
+                fun id(m: JsonObject) = m["id"]?.jsonPrimitive?.content.orEmpty()
+                fun ctx(m: JsonObject) = m["context_window"]?.jsonPrimitive?.content?.toLongOrNull()
+                    ?: m["context_length"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
+
+                val chosen = models.firstOrNull { id(it).contains("tinsel", true) }
+                    ?: models.filter { id(it).contains("savant", true) }.maxByOrNull { ctx(it) }
+                    ?: models.maxByOrNull { ctx(it) }
+
+                chosen?.let { id(it).takeIf { s -> s.isNotBlank() } }?.also { settings.model = it }
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     suspend fun send(messages: List<ChatMessage>): Result<String> = withContext(Dispatchers.IO) {
         val key = settings.apiKey

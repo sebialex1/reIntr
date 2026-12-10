@@ -37,7 +37,7 @@ Runtime commands go through Shizuku's privileged process. Long-lived tracing wil
 The chat tab talks to an OpenAI-compatible endpoint. Defaults:
 
 - Base URL: `https://bansos.cc.cd/v1`
-- Model: `tinsel`
+- Model: auto-detected from `/v1/models` — `tinsel` if offered, otherwise the 4M `subq/subq-savant-1.4` (`tinsel` itself is not enabled on this key)
 
 **The API key is never committed.** Enter it in Settings; it is stored in `EncryptedSharedPreferences`. For CI, no key is needed.
 

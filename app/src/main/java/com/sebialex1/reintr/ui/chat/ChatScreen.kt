@@ -39,7 +39,12 @@ fun ChatScreen(snackbar: SnackbarHostState) {
     val listState = rememberLazyListState()
     var draft by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var activeModel by remember { mutableStateOf(app.settings.model) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        repo.detectModel()?.let { activeModel = it }
+    }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
@@ -48,7 +53,7 @@ fun ChatScreen(snackbar: SnackbarHostState) {
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Analysis chat", style = MaterialTheme.typography.headlineMedium)
-            Text(app.settings.model, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(activeModel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
 
         if (!app.settings.hasApiKey()) {
