@@ -25,7 +25,10 @@ class ChatRepository(private val settings: SettingsStore) {
         .readTimeout(5, java.util.concurrent.TimeUnit.MINUTES)
         .callTimeout(10, java.util.concurrent.TimeUnit.MINUTES)
         .build()
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
 
     /** Scans /v1/models and picks tinsel if present, else the 4M savant, else largest context. */
     suspend fun detectModel(): String? = withContext(Dispatchers.IO) {
@@ -74,8 +77,13 @@ class ChatRepository(private val settings: SettingsStore) {
                     )
                 }
                 val parsed = json.decodeFromString<ChatResponse>(payload)
-                val text = parsed.choices.firstOrNull()?.message?.content.orEmpty()
-                Result.success(text)
+                val message = parsed.choices.firstOrNull()?.message
+                val text = message?.content?.takeIf { it.isNotBlank() } ?: message?.reasoning.orEmpty()
+                if (text.isBlank()) {
+                    Result.failure(IllegalStateException("Model returned an empty response"))
+                } else {
+                    Result.success(text)
+                }
             }
         } catch (t: Throwable) {
             Result.failure(t)

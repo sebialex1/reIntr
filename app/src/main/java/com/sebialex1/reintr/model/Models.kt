@@ -13,10 +13,17 @@ data class ChatRequest(
 )
 
 @Serializable
+data class ApiMessage(
+    val role: String = "assistant",
+    val content: String? = null,
+    val reasoning: String? = null,
+)
+
+@Serializable
 data class ChatResponse(val choices: List<ChatChoice> = emptyList())
 
 @Serializable
-data class ChatChoice(val message: ChatMessage = ChatMessage("assistant", ""))
+data class ChatChoice(val message: ApiMessage = ApiMessage())
 
 @Serializable
 data class GitHubRelease(
