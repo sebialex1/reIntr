@@ -93,12 +93,19 @@ fun AppsScreen(tracer: FridaTracer, snackbar: SnackbarHostState, onBundle: (Bund
             }
             AssistChip(
                 onClick = {
-                    if (update.busy || update.release == null) return@AssistChip
+                    val release = update.release ?: return@AssistChip
+                    if (update.busy) return@AssistChip
                     update = update.copy(label = "Installing…", busy = true)
                     scope.launch {
-                        updater.downloadAndInstall(context, update.release!!)
-                            .onSuccess { update = UpdateState("Installed", done = true) }
-                            .onFailure { snackbar.showSnackbar(it.message ?: "Install failed") }
+                        updater.downloadAndInstall(context, release)
+                            .onSuccess { silent ->
+                                update = UpdateState(if (silent) "Installed" else "Confirm install", done = true)
+                                if (!silent) snackbar.showSnackbar("System installer opened")
+                            }
+                            .onFailure {
+                                update = UpdateState("Install failed", release = release)
+                                snackbar.showSnackbar(it.message ?: "Install failed")
+                            }
                     }
                 },
                 enabled = !update.busy && (update.release != null),
