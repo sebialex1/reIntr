@@ -17,7 +17,14 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 class ChatRepository(private val settings: SettingsStore) {
-    private val client = OkHttpClient()
+    // Long-context models reason for a while before the first token, and we
+    // are not streaming yet, so OkHttp's 10s default read timeout cuts them off.
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(5, java.util.concurrent.TimeUnit.MINUTES)
+        .callTimeout(10, java.util.concurrent.TimeUnit.MINUTES)
+        .build()
     private val json = Json { ignoreUnknownKeys = true }
 
     /** Scans /v1/models and picks tinsel if present, else the 4M savant, else largest context. */
